@@ -56,8 +56,11 @@ export class NocoDBService {
    */
   async getDonations(): Promise<Donation[]> {
     // In v2 API verwenden wir /api/v2/tables/{tableId}/records
-    const url = `/api/v2/tables/${this.donationsTable}/records`
+    // Limit auf 1000 setzen, um sicherzustellen, dass alle Spenden geladen werden
+    const url = `/api/v2/tables/${this.donationsTable}/records?limit=1000`
     const donations = await this.apiClient.get<Donation[]>(url)
+    
+    console.log(`Anzahl geladener Spenden: ${Array.isArray(donations) ? donations.length : 0}`)
     
     // Sicherstellen, dass alle Spenden gültige Zahlen für amount_eur haben
     return Array.isArray(donations) ? donations.map(donation => {
