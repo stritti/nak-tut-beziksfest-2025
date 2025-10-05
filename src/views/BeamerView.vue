@@ -14,11 +14,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { onMounted, onUnmounted } from 'vue';
 import ProgressWell from '../components/ProgressWell.vue';
 import { ApiClient } from '../services/api/apiClient';
 import { NocoDBService } from '../services/nocodb/nocodbService';
-import type { Stats } from '../services/models/types';
+import { useDonations } from '../composables/useDonations';
 
 // NocoDB API-Client und Service initialisieren
 const apiClient = new ApiClient({
@@ -27,26 +27,13 @@ const apiClient = new ApiClient({
 });
 
 const nocodbService = new NocoDBService(apiClient);
-const stats = ref<Stats | null>(null);
 
-// Statistik laden
-const fetchStats = async () => {
-  try {
-    stats.value = await nocodbService.getStats();
-  } catch (err) {
-    console.error('Fehler beim Laden der Statistik:', err);
-  }
-};
+// Donations Composable verwenden
+const { stats, initialize, cleanup } = useDonations(nocodbService);
 
-// Polling-Intervall für Statistik-Updates
-let statsInterval: number | undefined;
-
-onMounted(async () => {
-  // Initiale Statistik laden
-  await fetchStats();
-
-  // Regelmäßiges Update der Statistik (alle 5 Sekunden für Beamer-Ansicht)
-  statsInterval = window.setInterval(fetchStats, 5000);
+onMounted(() => {
+  // Initialisierung mit 5 Sekunden Aktualisierungsintervall für Beamer-Ansicht
+  initialize(5000);
   
   // Vollbildmodus aktivieren, wenn möglich
   document.addEventListener('click', requestFullscreen);
@@ -54,9 +41,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   // Aufräumen
-  if (statsInterval) {
-    clearInterval(statsInterval);
-  }
+  cleanup();
   document.removeEventListener('click', requestFullscreen);
 });
 

@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { NocoDBService } from '../services/nocodb/nocodbService'
 import type { Stats } from '../services/models/types'
 import { enqueue, dequeueAll, hasQueue } from '../utils/queue'
@@ -11,6 +11,7 @@ export function useDonations(nocodbService: NocoDBService) {
   const loading = ref(false)
   const error = ref<string | null>(null)
   const message = ref<string | null>(null)
+  let statsInterval: number | undefined
 
   // Formatierung von Geldbeträgen
   const formatEUR = (amount: number): string => {
@@ -88,7 +89,7 @@ export function useDonations(nocodbService: NocoDBService) {
   }
 
   // Initialisierung
-  const initialize = async () => {
+  const initialize = async (refreshInterval = 30000) => {
     await loadStats()
 
     // Offline-Queue synchronisieren, wenn online
@@ -98,7 +99,29 @@ export function useDonations(nocodbService: NocoDBService) {
 
     // Event-Listener für Online-Status
     window.addEventListener('online', syncQueue)
+    
+    // Regelmäßiges Update der Statistik
+    if (statsInterval) clearInterval(statsInterval)
+    statsInterval = window.setInterval(loadStats, refreshInterval)
   }
+  
+  // Aufräumen
+  const cleanup = () => {
+    if (statsInterval) {
+      clearInterval(statsInterval)
+      statsInterval = undefined
+    }
+    window.removeEventListener('online', syncQueue)
+  }
+
+  // onMounted und onUnmounted Hooks automatisch registrieren
+  onMounted(() => {
+    initialize()
+  })
+
+  onUnmounted(() => {
+    cleanup()
+  })
 
   return {
     stats,
@@ -111,5 +134,6 @@ export function useDonations(nocodbService: NocoDBService) {
     addDonation,
     syncQueue,
     initialize,
+    cleanup,
   }
 }

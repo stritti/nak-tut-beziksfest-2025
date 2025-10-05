@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { onMounted } from 'vue'
 import ProgressWell from '../components/ProgressWell.vue'
 import DonationForm from '../components/DonationForm.vue'
 import { ApiClient } from '../services/api/apiClient'
 import { NocoDBService } from '../services/nocodb/nocodbService'
 import { useDonations } from '../composables/useDonations'
-import type { Stats } from '../services/models/types'
 
 // NocoDB API-Client und Service initialisieren
 const apiClient = new ApiClient({
@@ -15,14 +14,17 @@ const apiClient = new ApiClient({
 
 const nocodbService = new NocoDBService(apiClient)
 
-// Zustandsvariablen
-const stats = ref<Stats | null>(null)
-const loading = ref(false)
-const error = ref<string | null>(null)
-const message = ref<string | null>(null)
-
 // Donations Composable verwenden
-const { formatEUR, loadStats, addDonation, syncQueue } = useDonations(nocodbService)
+const { 
+  stats, 
+  loading, 
+  error, 
+  message, 
+  formatEUR, 
+  loadStats, 
+  addDonation, 
+  initialize 
+} = useDonations(nocodbService)
 
 // Datum formatieren
 const formatDate = (dateString: string): string => {
@@ -37,68 +39,21 @@ const formatDate = (dateString: string): string => {
 
 // Spende verarbeiten
 const handleDonate = async (amount: number, paymentMethod: 'bar' | 'paypal') => {
-  loading.value = true
-  message.value = null
-  error.value = null
-
   try {
     console.log('Verarbeite Spende von:', amount, 'Zahlungsmethode:', paymentMethod)
     console.log('Stats-Objekt:', stats.value)
     console.log('Aktuelles Projekt:', stats.value?.projectName)
     // Projektnamen und Zahlungsmethode an die Spende übergeben
-    await nocodbService.addDonation(amount, 'kiosk', stats.value?.projectName, paymentMethod)
-    message.value = `Vielen Dank für Ihre Spende von ${formatEUR(amount)}!`
-    await loadStats() // Statistik aktualisieren
+    await addDonation(amount, stats.value?.projectName, paymentMethod)
+    // loadStats wird automatisch in addDonation aufgerufen
   } catch (err) {
     console.error('Fehler beim Hinzufügen der Spende:', err)
-    error.value = 'Spende konnte nicht gespeichert werden'
-  } finally {
-    loading.value = false
   }
 }
 
-// Statistik laden
-const fetchStats = async () => {
-  loading.value = true
-  error.value = null
-
-  try {
-    stats.value = await nocodbService.getStats()
-  } catch (err) {
-    console.error('Fehler beim Laden der Statistik:', err)
-    error.value = 'Statistik konnte nicht geladen werden'
-  } finally {
-    loading.value = false
-  }
-}
-
-// Polling-Intervall für Statistik-Updates
-let statsInterval: number | undefined
-
-onMounted(async () => {
-  // Initiale Statistik laden
-  await fetchStats()
-
-  // Offline-Queue synchronisieren, wenn online
-  if (navigator.onLine) {
-    await syncQueue()
-  }
-
-  // Event-Listener für Online-Status
-  window.addEventListener('online', syncQueue)
-
-  // Regelmäßiges Update der Statistik (alle 30 Sekunden)
-  statsInterval = window.setInterval(fetchStats, 30000)
-})
-
-onUnmounted(() => {
-  // Aufräumen
-  if (statsInterval) {
-    clearInterval(statsInterval)
-  }
-
-  // Event-Listener entfernen
-  window.removeEventListener('online', syncQueue)
+onMounted(() => {
+  // Initialisierung mit 15 Sekunden Aktualisierungsintervall
+  initialize(15000)
 })
 </script>
 
@@ -110,7 +65,7 @@ onUnmounted(() => {
 
     <div v-else-if="error && !stats" class="error-message">
       <p>{{ error }}</p>
-      <button @click="fetchStats" class="retry-button">Erneut versuchen</button>
+      <button @click="loadStats" class="retry-button">Erneut versuchen</button>
     </div>
 
     <template v-else-if="stats">
@@ -127,7 +82,7 @@ onUnmounted(() => {
         :error="error"
         :formatEUR="formatEUR"
         @donate="handleDonate"
-        @modalClosed="fetchStats"
+        @modalClosed="loadStats"
       />
     </template>
     
