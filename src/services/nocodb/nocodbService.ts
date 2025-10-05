@@ -36,9 +36,16 @@ export class NocoDBService {
     const url = `/api/v2/tables/${this.settingsTable}/records`
     const settings = await this.apiClient.get<Settings[]>(url)
 
+    console.log('Rohe Einstellungsdaten:', settings)
+
     // Wir nehmen den ersten Eintrag aus der Liste
     if (Array.isArray(settings) && settings.length > 0) {
-      return settings[0]
+      // Sicherstellen, dass goal_eur eine Zahl ist
+      const result = settings[0];
+      if (typeof result.goal_eur !== 'number') {
+        result.goal_eur = parseFloat(result.goal_eur as any) || 0;
+      }
+      return result;
     }
 
     throw new Error('Keine Einstellungen gefunden')
@@ -50,7 +57,15 @@ export class NocoDBService {
   async getDonations(): Promise<Donation[]> {
     // In v2 API verwenden wir /api/v2/tables/{tableId}/records
     const url = `/api/v2/tables/${this.donationsTable}/records`
-    return this.apiClient.get<Donation[]>(url)
+    const donations = await this.apiClient.get<Donation[]>(url)
+    
+    // Sicherstellen, dass alle Spenden gültige Zahlen für amount_eur haben
+    return Array.isArray(donations) ? donations.map(donation => {
+      if (typeof donation.amount_eur !== 'number') {
+        donation.amount_eur = parseFloat(donation.amount_eur as any) || 0;
+      }
+      return donation;
+    }) : [];
   }
 
   /**
@@ -100,29 +115,45 @@ export class NocoDBService {
     try {
       // Einstellungen abrufen
       const settings = await this.getSettings()
+      console.log('Geladene Einstellungen:', settings)
 
       // Alle Spenden abrufen
       const donations = await this.getDonations()
+      console.log('Geladene Spenden:', donations)
 
       // Gesamtbetrag berechnen
-      const total = donations.reduce((sum, donation) => sum + donation.amount_eur, 0)
+      const total = donations.reduce((sum, donation) => {
+        // Sicherstellen, dass amount_eur eine Zahl ist
+        const amount = typeof donation.amount_eur === 'number' 
+          ? donation.amount_eur 
+          : parseFloat(donation.amount_eur as any) || 0
+        return sum + amount
+      }, 0)
+
+      console.log('Berechneter Gesamtbetrag:', total)
 
       // Fortschritt berechnen (0-1)
-      const progress = settings.goal_eur > 0 ? Math.min(1, total / settings.goal_eur) : 0
+      const goal = settings.goal_eur || 0;
+      const progress = goal > 0 ? Math.min(total / goal, 1) : 0;
+      console.log('Berechneter Fortschritt:', progress, `(${total}/${goal})`);
 
       // Letzte Spende ermitteln
-      const lastDonation =
-        donations.length > 0
-          ? donations.sort(
-              (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-            )[0]
-          : null
+      let lastDonation = null;
+      if (donations.length > 0) {
+        // Sortieren nach Zeitstempel (neueste zuerst)
+        const sortedDonations = [...donations].sort((a, b) => {
+          const dateA = new Date(a.timestamp).getTime();
+          const dateB = new Date(b.timestamp).getTime();
+          return dateB - dateA;
+        });
+        lastDonation = sortedDonations[0];
+      }
 
       // Stats-Objekt mit ID erstellen
       const statsObj: Stats = {
         id: settings.id, // ID aus den Einstellungen verwenden
-        projectName: settings.projectName,
-        goal_eur: settings.goal_eur,
+        projectName: settings.projectName || 'Projekt',
+        goal_eur: goal,
         total_eur: Number(total.toFixed(2)),
         progress: Number(progress.toFixed(4)),
         last_donation: lastDonation,
